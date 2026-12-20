@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Telegram 受限媒体下载器
 // @namespace    https://github.com/weiruankeji2025/weiruan-Telegram
-// @version      1.5.5
+// @version      1.6.5
 // @description  下载 Telegram Web 中的受限图片和视频
 // @author       WeiRuan Tech
 // @match        https://web.telegram.org/*
@@ -14,6 +14,8 @@
 // @grant        GM_registerMenuCommand
 // @run-at       document-start
 // @license      MIT
+// @updateURL    https://raw.githubusercontent.com/weiruankeji2025/weiruan-Telegram/main/telegram-media-downloader.user.js
+// @downloadURL  https://raw.githubusercontent.com/weiruankeji2025/weiruan-Telegram/main/telegram-media-downloader.user.js
 // ==/UserScript==
 
 (function() {
@@ -447,23 +449,22 @@
         }
     }
 
-    // 检测聊天列表
+    // 检测聊天列表/侧边栏（多重兜底：class 关键词 + 结构位置）
     function isInChatListOrSidebar(element) {
-        return element.closest('.chat-list') ||
-               element.closest('.chatlist') ||
-               element.closest('[class*="ChatList"]') ||
-               element.closest('[class*="DialogList"]') ||
-               element.closest('.sidebar') ||
-               element.closest('[class*="Sidebar"]');
+        if (element.closest('.chat-list,.chatlist,.sidebar,[class*="ChatList"],[class*="DialogList"],[class*="Sidebar"],[class*="chat-list"],[class*="LeftColumn"],[class*="left-column"]')) return true;
+        // 结构兜底：位于页面左侧 1/3 且不在媒体查看器内的小图，多为头像
+        const r = element.getBoundingClientRect();
+        return r.width > 0 && r.width <= 64 && r.left < window.innerWidth / 3;
     }
 
-    // 检测真实媒体内容
+    // 判定真实媒体：不再死磕易变 class 名，以尺寸/结构为主、class 为辅
     function isActualMediaContent(element, container) {
-        return container.closest('.media-viewer') ||
-               container.closest('.MediaViewer') ||
-               container.closest('.message-media') ||
-               container.closest('[class*="MediaViewer"]') ||
-               container.closest('[class*="MessageMedia"]');
+        if (container.closest('.media-viewer,.MediaViewer,.message-media,[class*="MediaViewer"],[class*="MessageMedia"],[class*="media-viewer"],[class*="MediaViewerContent"]')) return true;
+        const r = element.getBoundingClientRect();
+        const w = Math.max(r.width, element.naturalWidth || element.videoWidth || 0);
+        const h = Math.max(r.height, element.naturalHeight || element.videoHeight || 0);
+        // 消息中的图片/视频通常 >=120px；头像/表情/贴纸缩略图明显更小
+        return w >= 120 && h >= 80;
     }
 
     // 创建下载按钮
@@ -491,7 +492,7 @@
         button.addEventListener('click', async (e) => {
             e.stopPropagation();
             e.preventDefault();
-            await downloadMedia(mediaUrl, mediaType, mediaElement);
+            await downloadMedia(getBestQualityUrl(mediaElement, mediaType) || mediaUrl, mediaType, mediaElement);
         });
 
         button.addEventListener('mouseenter', () => {
@@ -507,37 +508,39 @@
         return button;
     }
 
-    // 处理媒体元素
+    // 处理媒体元素（失败不标记，等待后续扫描重试；防重复注入）
     function processMediaElement(element, mediaType) {
-        if (element.hasAttribute('data-tg-processed')) return;
-        element.setAttribute('data-tg-processed', 'true');
-
+        if (element.dataset.tgBtn === '1') return;
         if (isInChatListOrSidebar(element)) return;
 
-        let container = element.closest('.media-viewer-content') ||
-                       element.closest('.media-viewer') ||
-                       element.closest('.message-media') ||
-                       element.closest('[class*="Media"]') ||
-                       element.parentElement;
-
-        if (!container) container = element;
+        let container = element.closest('.media-viewer-content,.media-viewer,.message-media,[class*="MediaViewer"],[class*="MessageMedia"]')
+                       || element.parentElement;
+        if (!container) return;
+        if (container.querySelector(':scope > .tg-download-btn')) { element.dataset.tgBtn = '1'; return; }
         if (!isActualMediaContent(element, container)) return;
 
         const url = getBestQualityUrl(element, mediaType);
-        if (!url) return;
+        if (!url) return; // 懒加载未就绪，下轮扫描再试
 
         if (window.getComputedStyle(container).position === 'static') {
             container.style.position = 'relative';
         }
+        container.appendChild(createDownloadButton(element, url, mediaType, container));
+        element.dataset.tgBtn = '1';
+    }
 
-        const button = createDownloadButton(element, url, mediaType, container);
-        container.appendChild(button);
+    function scanAllMedia() {
+        document.querySelectorAll('img').forEach(img => processMediaElement(img, 'image'));
+        document.querySelectorAll('video').forEach(video => processMediaElement(video, 'video'));
     }
 
     // 观察器
     function startObserving() {
         const observer = new MutationObserver((mutations) => {
             for (const mutation of mutations) {
+                if (mutation.type === 'attributes' && (mutation.target.tagName === 'IMG' || mutation.target.tagName === 'VIDEO')) {
+                    processMediaElement(mutation.target, mutation.target.tagName === 'IMG' ? 'image' : 'video');
+                }
                 for (const node of mutation.addedNodes) {
                     if (node.nodeType === Node.ELEMENT_NODE) {
                         // 图片
@@ -562,12 +565,14 @@
 
         observer.observe(document.body, {
             childList: true,
-            subtree: true
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['src', 'srcset']
         });
 
-        // 初始扫描
-        document.querySelectorAll('img').forEach(img => processMediaElement(img, 'image'));
-        document.querySelectorAll('video').forEach(video => processMediaElement(video, 'video'));
+        // 初始扫描 + 周期兜底扫描（懒加载完成、React 重渲染删按钮后自动补回）
+        scanAllMedia();
+        setInterval(scanAllMedia, 2000);
     }
 
     // CSS样式
@@ -620,7 +625,7 @@
         setupProgressContainer();
         startObserving();
         registerMenuCommands();
-        console.log('[Telegram下载器] v1.5.5 已加载');
+        console.log('[Telegram下载器] v1.6.5 已加载');
         console.log('[配置] 按钮位置:', CONFIG.buttonPosition);
     }
 

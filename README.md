@@ -1,8 +1,17 @@
 # 🚀 Telegram 受限媒体下载器
 
+[![GitHub stars](https://img.shields.io/github/stars/weiruankeji2025/weiruan-Telegram?style=flat-square)](https://github.com/weiruankeji2025/weiruan-Telegram/stargazers)
+[![Version](https://img.shields.io/badge/version-1.6.5-blue?style=flat-square)](https://github.com/weiruankeji2025/weiruan-Telegram)
+[![License](https://img.shields.io/github/license/weiruankeji2025/weiruan-Telegram?style=flat-square)](LICENSE)
+[![Install](https://img.shields.io/badge/一键安装-油猴脚本-green?style=flat-square)](https://raw.githubusercontent.com/weiruankeji2025/weiruan-Telegram/main/telegram-media-downloader.user.js)
+
+> **v1.6.5 更新（修复无下载按钮）**：媒体判定不再依赖易变的 class 名，改为尺寸/结构判定多重兜底；懒加载未就绪的媒体自动重试；监听 src 变化并周期扫描，React 重渲染删掉按钮后自动补回；点击时重新解析最佳质量链接。对应 issue #20、#21。
+
+
+
 一个功能强大的油猴脚本，用于下载 Telegram Web 中的受限图片和视频，支持最佳质量下载。
 
-![版本](https://img.shields.io/badge/version-1.5.5-blue.svg)
+![版本](https://img.shields.io/badge/version-1.6.5-blue.svg)
 ![许可证](https://img.shields.io/badge/license-MIT-green.svg)
 ![平台](https://img.shields.io/badge/platform-Telegram%20Web-blue.svg)
 
