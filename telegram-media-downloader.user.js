@@ -1,13 +1,12 @@
 // ==UserScript==
 // @name         Telegram 受限媒体下载器
 // @namespace    https://github.com/weiruankeji2025/weiruan-Telegram
-// @version      1.6.5
+// @version      1.6.6
 // @description  下载 Telegram Web 中的受限图片和视频
 // @author       WeiRuan Tech
 // @match        https://web.telegram.org/*
 // @match        https://*.web.telegram.org/*
 // @icon         https://telegram.org/favicon.ico
-// @grant        GM_download
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_notification
@@ -23,14 +22,12 @@
 
     // 配置
     const CONFIG = {
-        downloadPath: GM_getValue('downloadPath', 'Telegram'),
         notifyOnDownload: GM_getValue('notifyOnDownload', true),
         buttonPosition: GM_getValue('buttonPosition', 'top-right'), // top-right, top-left, bottom-right, bottom-left
     };
 
     // 保存配置
     function saveConfig() {
-        GM_setValue('downloadPath', CONFIG.downloadPath);
         GM_setValue('notifyOnDownload', CONFIG.notifyOnDownload);
         GM_setValue('buttonPosition', CONFIG.buttonPosition);
     }
@@ -89,10 +86,12 @@
         progressBar.style.cssText = 'background-color:#e2e2e2;position:relative;width:100%;height:1.6rem;border-radius:2rem;overflow:hidden;';
 
         const counter = document.createElement('p');
+        counter.className = 'tg-progress-counter';
         counter.style.cssText = 'position:absolute;z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;color:black;font-size:12px;font-weight:bold;';
         counter.innerText = '0%';
 
         const progress = document.createElement('div');
+        progress.className = 'tg-progress-fill';
         progress.style.cssText = 'position:absolute;height:100%;width:0%;background-color:#6093B5;transition:width 0.3s ease;';
 
         progressBar.appendChild(counter);
@@ -109,18 +108,19 @@
         const item = document.getElementById('tg-progress-' + videoId);
         if (!item) return;
         item.querySelector('p.filename').innerText = fileName;
-        const bar = item.querySelector('div div:last-child');
-        const text = item.querySelector('div p');
-        text.innerText = percent + '%';
-        bar.style.width = percent + '%';
+        const bar = item.querySelector('.tg-progress-fill');
+        const text = item.querySelector('.tg-progress-counter');
+        const p = Math.min(100, Math.max(0, percent));
+        text.innerText = p + '%';
+        bar.style.width = p + '%';
     }
 
     // 完成进度
     function completeProgress(videoId) {
         const item = document.getElementById('tg-progress-' + videoId);
         if (!item) return;
-        const bar = item.querySelector('div div:last-child');
-        const text = item.querySelector('div p');
+        const bar = item.querySelector('.tg-progress-fill');
+        const text = item.querySelector('.tg-progress-counter');
         text.innerText = '完成';
         bar.style.backgroundColor = '#B6C649';
         bar.style.width = '100%';
@@ -130,11 +130,38 @@
     function abortProgress(videoId) {
         const item = document.getElementById('tg-progress-' + videoId);
         if (!item) return;
-        const bar = item.querySelector('div div:last-child');
-        const text = item.querySelector('div p');
+        const bar = item.querySelector('.tg-progress-fill');
+        const text = item.querySelector('.tg-progress-counter');
         text.innerText = '失败';
         bar.style.backgroundColor = '#D16666';
         bar.style.width = '100%';
+    }
+
+    // 保存 Blob 到本地（延迟 revoke，避免大文件被浏览器取消）
+    function saveBlob(blob, fileName) {
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = fileName;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+    }
+
+    // 直接下载：必须校验 HTTP 状态，错误页绝不当媒体保存
+    async function fetchBlobChecked(url, expectedSize) {
+        const res = await fetch(url, { credentials: 'include' });
+        if (res.ok === false || (typeof res.status === 'number' && res.status !== 200)) {
+            throw new Error(`HTTP ${res.status}`);
+        }
+        const blob = await res.blob();
+        if (!blob || blob.size === 0) throw new Error('下载内容为空');
+        if (typeof expectedSize === 'number' && expectedSize > 0 && blob.size !== expectedSize) {
+            throw new Error(`文件大小不匹配：预期 ${expectedSize}，实际 ${blob.size}`);
+        }
+        return blob;
     }
 
     // 分块下载视频（优化版：并发下载提速）
@@ -191,23 +218,10 @@
             // 不支持Range或返回200（完整文件），直接下载
             if (firstRes.status === 200 || !contentRange) {
                 console.log('[下载] 服务器不支持Range，使用直接下载模式');
-                const res = await fetch(url, { credentials: 'include' });
-                const blob = await res.blob();
-
+                const blob = await fetchBlobChecked(url);
+                saveBlob(blob, fileName);
                 completeProgress(videoId);
-
-                const blobUrl = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = blobUrl;
-                a.download = fileName;
-                a.style.display = 'none';
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                setTimeout(() => URL.revokeObjectURL(blobUrl), 100);
-
                 notify('下载完成', fileName);
-                downloadingVideos.delete(videoId);
                 return;
             }
 
@@ -223,23 +237,10 @@
             // 小文件（<5MB）直接下载，不分块
             if (totalSize < 5 * 1024 * 1024) {
                 console.log('[下载] 小文件，使用直接下载');
-                const res = await fetch(url, { credentials: 'include' });
-                const blob = await res.blob();
-
+                const blob = await fetchBlobChecked(url, totalSize);
+                saveBlob(blob, fileName);
                 completeProgress(videoId);
-
-                const blobUrl = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = blobUrl;
-                a.download = fileName;
-                a.style.display = 'none';
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                setTimeout(() => URL.revokeObjectURL(blobUrl), 100);
-
                 notify('下载完成', fileName);
-                downloadingVideos.delete(videoId);
                 return;
             }
 
@@ -270,11 +271,16 @@
                             credentials: 'include'
                         });
 
-                        if (![200, 206].includes(res.status)) {
-                            throw new Error(`分块${chunkIndex}下载失败: HTTP ${res.status}`);
+                        // 分块必须 206：服务器忽略 Range 返回 200 全文件时拼装必坏，直接中止
+                        if (res.status !== 206) {
+                            throw new Error(`分块${chunkIndex}下载失败: HTTP ${res.status}（预期 206 分块响应）`);
                         }
 
                         const blob = await res.blob();
+                        const expectedChunkSize = end - start + 1;
+                        if (blob.size !== expectedChunkSize) {
+                            throw new Error(`分块${chunkIndex}大小不匹配：预期 ${expectedChunkSize}，实际 ${blob.size}`);
+                        }
                         chunks[chunkIndex] = blob;
                         downloadedSize += blob.size;
 
@@ -304,20 +310,10 @@
             console.log(`[下载] 合并完成，总大小: ${(blob.size / 1024 / 1024).toFixed(2)}MB`);
 
             if (blob.size !== totalSize) {
-                console.warn(`[下载] 警告：文件大小不匹配！预期: ${totalSize}, 实际: ${blob.size}`);
+                throw new Error(`合并后文件大小不匹配：预期 ${totalSize}，实际 ${blob.size}，已放弃保存损坏文件`);
             }
 
-            const blobUrl = URL.createObjectURL(blob);
-
-            const a = document.createElement('a');
-            a.href = blobUrl;
-            a.download = fileName;
-            a.style.display = 'none';
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-
-            setTimeout(() => URL.revokeObjectURL(blobUrl), 100);
+            saveBlob(blob, fileName);
 
             completeProgress(videoId);
             notify('下载完成', fileName);
@@ -376,6 +372,8 @@
                     });
                 }
                 blobUrl = await captureImage(sourceElement);
+                // Canvas 输出 PNG，文件名后缀须一致
+                filename = filename.replace(/\.[^.]+$/, '.png');
             }
             // Blob URL
             else if (url.startsWith('blob:') || url.startsWith('data:')) {
@@ -386,6 +384,9 @@
                 const res = await fetch(url, { credentials: 'include' });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const blob = await res.blob();
+                if (!blob || blob.size === 0) throw new Error('下载内容为空');
+                const blobExt = (blob.type || '').split('/')[1];
+                if (blobExt) filename = filename.replace(/\.[^.]+$/, '.' + blobExt.replace('jpeg', 'jpg'));
                 blobUrl = URL.createObjectURL(blob);
             }
 
@@ -402,7 +403,7 @@
                 if (!url.startsWith('data:') && !url.startsWith('blob:')) {
                     URL.revokeObjectURL(blobUrl);
                 }
-            }, 100);
+            }, 30000);
 
             notify('下载完成', filename);
         } catch (error) {
@@ -461,9 +462,13 @@
     function isActualMediaContent(element, container) {
         if (container.closest('.media-viewer,.MediaViewer,.message-media,[class*="MediaViewer"],[class*="MessageMedia"],[class*="media-viewer"],[class*="MediaViewerContent"]')) return true;
         const r = element.getBoundingClientRect();
-        const w = Math.max(r.width, element.naturalWidth || element.videoWidth || 0);
-        const h = Math.max(r.height, element.naturalHeight || element.videoHeight || 0);
-        // 消息中的图片/视频通常 >=120px；头像/表情/贴纸缩略图明显更小
+        // 以显示尺寸判定：小头像即使 naturalWidth 很大也不能放行
+        if (r.width > 0 && r.height > 0) {
+            return r.width >= 120 && r.height >= 80;
+        }
+        // 尚未布局（尺寸为 0）时才回退到原始尺寸
+        const w = element.naturalWidth || element.videoWidth || 0;
+        const h = element.naturalHeight || element.videoHeight || 0;
         return w >= 120 && h >= 80;
     }
 
@@ -471,6 +476,7 @@
     function createDownloadButton(mediaElement, mediaUrl, mediaType, container) {
         const button = document.createElement('button');
         button.className = 'tg-download-btn';
+        button.dataset.tgKey = String(hashCode(mediaUrl || ''));
         button.innerHTML = `
             <svg class="tg-download-btn-icon" viewBox="0 0 24 24">
                 <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>
@@ -510,17 +516,20 @@
 
     // 处理媒体元素（失败不标记，等待后续扫描重试；防重复注入）
     function processMediaElement(element, mediaType) {
-        if (element.dataset.tgBtn === '1') return;
-        if (isInChatListOrSidebar(element)) return;
-
         let container = element.closest('.media-viewer-content,.media-viewer,.message-media,[class*="MediaViewer"],[class*="MessageMedia"]')
                        || element.parentElement;
         if (!container) return;
-        if (container.querySelector(':scope > .tg-download-btn')) { element.dataset.tgBtn = '1'; return; }
-        if (!isActualMediaContent(element, container)) return;
-
         const url = getBestQualityUrl(element, mediaType);
         if (!url) return; // 懒加载未就绪，下轮扫描再试
+        // 按钮还在就不重复加；按钮被 React 重渲染删掉后（dataset 仍为 1）也要补回
+        const btnKey = String(hashCode(url));
+        const existing = container.querySelector(':scope > .tg-download-btn[data-tg-key="' + btnKey + '"]');
+        if (isInChatListOrSidebar(element) || !isActualMediaContent(element, container)) {
+            // 布局定型后判定为头像/小图：撤掉先前误加的按钮
+            if (existing) { existing.remove(); delete element.dataset.tgBtn; }
+            return;
+        }
+        if (existing) { element.dataset.tgBtn = '1'; return; }
 
         if (window.getComputedStyle(container).position === 'static') {
             container.style.position = 'relative';
@@ -625,7 +634,7 @@
         setupProgressContainer();
         startObserving();
         registerMenuCommands();
-        console.log('[Telegram下载器] v1.6.5 已加载');
+        console.log('[Telegram下载器] v1.6.6 已加载');
         console.log('[配置] 按钮位置:', CONFIG.buttonPosition);
     }
 

@@ -1,17 +1,17 @@
 # 🚀 Telegram 受限媒体下载器
 
 [![GitHub stars](https://img.shields.io/github/stars/weiruankeji2025/weiruan-Telegram?style=flat-square)](https://github.com/weiruankeji2025/weiruan-Telegram/stargazers)
-[![Version](https://img.shields.io/badge/version-1.6.5-blue?style=flat-square)](https://github.com/weiruankeji2025/weiruan-Telegram)
+[![Version](https://img.shields.io/badge/version-1.6.6-blue?style=flat-square)](https://github.com/weiruankeji2025/weiruan-Telegram)
 [![License](https://img.shields.io/github/license/weiruankeji2025/weiruan-Telegram?style=flat-square)](LICENSE)
 [![Install](https://img.shields.io/badge/一键安装-油猴脚本-green?style=flat-square)](https://raw.githubusercontent.com/weiruankeji2025/weiruan-Telegram/main/telegram-media-downloader.user.js)
 
-> **v1.6.5 更新（修复无下载按钮）**：媒体判定不再依赖易变的 class 名，改为尺寸/结构判定多重兜底；懒加载未就绪的媒体自动重试；监听 src 变化并周期扫描，React 重渲染删掉按钮后自动补回；点击时重新解析最佳质量链接。对应 issue #20、#21。
+> **v1.6.6 更新（维护版）**：修复分块下载遇服务器忽略 Range 返回 200 时拼出损坏文件、直下遇 HTTP 错误把错误页存成视频、进度条文件名被百分比覆盖、按钮被 React 重渲染删掉后补不回、小头像误加下载按钮；清理未使用的 GM_download 声明与无效配置。本地 mock 测试 14/14 通过，Telegram Web 登录真机仍待复测（issue #20、#21）。
 
 
 
 一个功能强大的油猴脚本，用于下载 Telegram Web 中的受限图片和视频，支持最佳质量下载。
 
-![版本](https://img.shields.io/badge/version-1.6.5-blue.svg)
+![版本](https://img.shields.io/badge/version-1.6.6-blue.svg)
 ![许可证](https://img.shields.io/badge/license-MIT-green.svg)
 ![平台](https://img.shields.io/badge/platform-Telegram%20Web-blue.svg)
 
@@ -27,12 +27,10 @@
 - ✅ 精美的悬浮下载按钮（渐变色设计）
 - ✅ 可自定义按钮位置（四个角落可选）
 - ✅ 实时下载进度提示
-- ✅ Toast 通知 + 系统通知双重提醒
+- ✅ 系统通知提醒
 - ✅ 平滑的动画效果
 
 ### 3. ⚙️ 丰富的设置选项
-- ✅ 自定义下载文件夹名称
-- ✅ 三档质量选择（最佳/中等/低）
 - ✅ 按钮位置自定义
 - ✅ 通知开关控制
 - ✅ 所有设置持久化保存
@@ -239,6 +237,15 @@ Telegram/telegram_video_1704067200000.mp4
 - 💡 原因：某些视频使用特殊编码（H.265/HEVC）浏览器不支持
 
 ## 🚀 更新日志
+
+### v1.6.6 (2026-12-26)
+- 🐛 分块下载必须收到 206 且每块大小与预期一致，否则中止，绝不拼装保存损坏文件
+- 🐛 直接下载校验 HTTP 状态与文件大小，错误页不再被存成视频并误报完成
+- 🐛 进度条改用专用 class，文件名不再被百分比/「完成」覆盖
+- 🐛 按钮被 React 重渲染删掉后周期扫描真正补回；小头像按显示尺寸判定不再误加按钮，误加的会被撤掉
+- 🧹 移除未调用的 GM_download 声明与从未生效的下载路径配置；图片 Canvas 输出 PNG 时文件名后缀同步为 .png
+- ✅ 本地 jsdom mock 测试 14/14 通过；未登录 Telegram Web 真机联调，待 issue #20/#21 报告人复测
+
 
 ### v1.5.5 (2025-12-31)
 - ⚡ **大幅提升下载速度** - 使用并发分块下载技术（最多4倍速度）
